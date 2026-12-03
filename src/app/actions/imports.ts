@@ -30,26 +30,28 @@ export interface ImportPreviewResult {
   };
 }
 
-// Função auxiliar segura para converter montantes no formato pt-PT ("1.234,56" ou "-45,68") para número float correto
-function parsePortugueseAmount(rawAmount: any): number {
-  if (typeof rawAmount === "number") return rawAmount;
-  if (!rawAmount) return 0;
+// Conversor estricto e infalível para montantes do BCP (ex: "-45,68", "-1.234,56", "12,00")
+function parseBCPAmount(raw: any): number {
+  if (typeof raw === "number") return isNaN(raw) ? 0 : raw;
+  if (!raw) return 0;
 
-  let str = String(rawAmount).trim();
-  // Remover símbolos de moeda ou espaços extra
-  str = str.replace(/[€\s]/g, "");
+  let cleaned = String(raw).trim();
+  // Remover símbolos de moeda, espaços e caracteres invisíveis
+  cleaned = cleaned.replace(/[€\s\u00A0]/g, "");
 
-  // Se tiver vírgula e ponto (ex: 1.234,56)
-  if (str.includes(",") && str.includes(".")) {
-    // Remover os pontos de milhar e trocar a vírgula decimal por ponto
-    str = str.replace(/\./g, "").replace(",", ".");
-  } else if (str.includes(",")) {
-    // Se tiver apenas vírgula (ex: -45,68 ou 1234,56)
-    str = str.replace(",", ".");
+  // Se o formato tiver separador de milhar (.) e decimal (,) ex: "1.234,56"
+  if (cleaned.includes(".") && cleaned.includes(",")) {
+    cleaned = cleaned.replace(/\./g, "").replace(",", ".");
+  } 
+  // Se tiver apenas vírgula decimal ex: "-45,68" ou "12,00"
+  else if (cleaned.includes(",")) {
+    cleaned = cleaned.replace(",", ".");
   }
+  // Se tiver apenas ponto decimal ex: "-45.68"
+  // (mantém como está)
 
-  const parsed = parseFloat(str);
-  return isNaN(parsed) ? 0 : parsed;
+  const val = parseFloat(cleaned);
+  return isNaN(val) ? 0 : Math.round(val * 100) / 100;
 }
 
 export async function previewImportStatement(formData: FormData): Promise<ImportPreviewResult> {
@@ -77,7 +79,7 @@ export async function previewImportStatement(formData: FormData): Promise<Import
 
     const sampleRows = rawData.map((row) => {
       const rawDesc = String(row["Descrição"] || row["Descricao"] || "Movimento Bancário");
-      const amount = parsePortugueseAmount(row["Montante"]);
+      const amount = parseBCPAmount(row["Montante"]);
 
       let nature: TransactionNature = "EXPENSE";
       const upperDesc = rawDesc.toUpperCase();
@@ -171,10 +173,10 @@ export async function importStatementFile(formData: FormData) {
       return { success: false, error: batchError?.message || "Erro ao criar lote de importação." };
     }
 
-    // 2. Mapear transações com montantes corrigidos e unique_hash
+    // 2. Mapear transações com montantes rigorosamente corrigidos
     const transactionsToInsert = rawData.map((row, index) => {
       const rawDesc = String(row["Descrição"] || row["Descricao"] || "Movimento Bancário");
-      const amount = parsePortugueseAmount(row["Montante"]);
+      const amount = parseBCPAmount(row["Montante"]);
 
       let nature: TransactionNature = "EXPENSE";
       const upperDesc = rawDesc.toUpperCase();
