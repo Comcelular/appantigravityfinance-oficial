@@ -116,6 +116,8 @@ export async function previewImportStatement(formData: FormData): Promise<Import
 export async function importStatementFile(formData: FormData) {
   try {
     const file = formData.get("file") as File;
+    const sourceType = (formData.get("sourceType") as SourceSelection) || "BANK";
+
     if (!file) {
       return { success: false, error: "Nenhum ficheiro fornecido para importação." };
     }
@@ -132,31 +134,83 @@ export async function importStatementFile(formData: FormData) {
       return { success: false, error: "Utilizador não autenticado." };
     }
 
-    // Criar o lote de importação na base de dados
+    // 1. Criar o lote de importação (import_batch)
     const { data: batchData, error: batchError } = await supabase
       .from("import_batches")
       .insert({
         user_id: user.id,
         file_name: file.name,
-        source_type: "BANK",
+        source_type: sourceType === "CARD" ? "CARD" : "BANK",
         total_imported: rawData.length,
         total_duplicates_skipped: 0,
       })
       .select()
       .single();
 
-    if (batchError) {
-      return { success: false, error: batchError.message };
+    if (batchError || !batchData) {
+      return { success: false, error: batchError?.message || "Erro ao criar lote de importação." };
+    }
+
+    // 2. Mapear e preparar todas as transações para inserção em massa
+    const transactionsToInsert = rawData.map((row) => {
+      const rawDesc = String(row["Descrição"] || row["Descricao"] || "Movimento Bancário");
+      const rawAmountStr = String(row["Montante"] || "0").trim();
+      const cleanAmountStr = rawAmountStr.replace(/\./g, "").replace(",", ".");
+      const amount = parseFloat(cleanAmountStr) || 0;
+
+      let nature: TransactionNature = "EXPENSE";
+      const upperDesc = rawDesc.toUpperCase();
+
+      if (upperDesc.includes("PAGAMENTO CARTAO CREDITO") || upperDesc.includes("PAG. CARTAO")) {
+        nature = "CARD_PAYMENT";
+      } else if (amount > 0) {
+        nature = "INCOME";
+      } else {
+        nature = "EXPENSE";
+      }
+
+      const rawDate = String(row["Data lançamento"] || row["Data de lançamento"] || row["Data valor"] || "");
+      let postingDate = new Date().toISOString().split("T")[0];
+      if (rawDate && rawDate.includes("-")) {
+        const parts = rawDate.split("-");
+        if (parts.length === 3) {
+          postingDate = `${parts[2]}-${parts[1]}-${parts[0]}`;
+        }
+      }
+
+      return {
+        user_id: user.id,
+        batch_id: batchData.id,
+        posting_date: postingDate,
+        value_date: postingDate,
+        raw_description: rawDesc,
+        clean_merchant: normalizeText(rawDesc),
+        amount: Math.abs(amount),
+        nature,
+        source_type: sourceType === "CARD" ? "CARD" : "BANK",
+      };
+    });
+
+    // 3. Inserir as transações na tabela transactions
+    const { error: txError } = await supabase
+      .from("transactions")
+      .insert(transactionsToInsert);
+
+    if (txError) {
+      // Se falhar a inserção das transações, removemos o lote criado para manter consistência
+      await supabase.from("import_batches").delete().eq("id", batchData.id);
+      return { success: false, error: `Erro ao gravar transações: ${txError.message}` };
     }
 
     revalidatePath("/importacao");
     revalidatePath("/dashboard");
+    revalidatePath("/transacoes");
 
     return {
       success: true,
       data: {
         batch: batchData,
-        message: `${rawData.length} movimentos importados com sucesso!`,
+        message: `${rawData.length} movimentos importados e gravados com sucesso!`,
       },
     };
   } catch (err: any) {
@@ -170,5 +224,6 @@ export async function deleteImportBatch(batchId: string) {
   if (error) return { success: false, error: error.message };
   revalidatePath("/importacao");
   revalidatePath("/dashboard");
+  revalidatePath("/transacoes");
   return { success: true };
 }
