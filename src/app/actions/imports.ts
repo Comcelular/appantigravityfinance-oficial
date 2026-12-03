@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { parseBankCSV, type SourceSelection } from "@/lib/bank-parser";
 import { normalizeText } from "@/lib/accounting";
-import type { TransactionNature } from "@/types/database";
+import type { TransactionNature, SourceType } from "@/types/database";
 
 export interface ImportPreviewResult {
   success: boolean;
@@ -14,7 +14,7 @@ export interface ImportPreviewResult {
     fileSize: number;
     fileFormat: string;
     encodingUsed: string;
-    detectedSourceType: "BANK" | "CARD";
+    detectedSourceType: SourceType;
     newCount: number;
     duplicateCount: number;
     summaryByNature: Record<TransactionNature, number>;
@@ -116,7 +116,8 @@ export async function previewImportStatement(formData: FormData): Promise<Import
 export async function importStatementFile(formData: FormData) {
   try {
     const file = formData.get("file") as File;
-    const sourceType = (formData.get("sourceType") as SourceSelection) || "BANK";
+    const sourceTypeInput = (formData.get("sourceType") as SourceSelection) || "BANK";
+    const resolvedSourceType: SourceType = sourceTypeInput === "CARD" ? "CARD" : "BANK";
 
     if (!file) {
       return { success: false, error: "Nenhum ficheiro fornecido para importação." };
@@ -134,13 +135,13 @@ export async function importStatementFile(formData: FormData) {
       return { success: false, error: "Utilizador não autenticado." };
     }
 
-    // 1. Criar o lote de importação (import_batch)
+    // 1. Criar o lote de importação (import_batches)
     const { data: batchData, error: batchError } = await supabase
       .from("import_batches")
       .insert({
         user_id: user.id,
         file_name: file.name,
-        source_type: sourceType === "CARD" ? "CARD" : "BANK",
+        source_type: resolvedSourceType,
         total_imported: rawData.length,
         total_duplicates_skipped: 0,
       })
@@ -151,8 +152,8 @@ export async function importStatementFile(formData: FormData) {
       return { success: false, error: batchError?.message || "Erro ao criar lote de importação." };
     }
 
-    // 2. Mapear e preparar todas as transações para inserção em massa
-    const transactionsToInsert = rawData.map((row) => {
+    // 2. Mapear transações com import_batch_id e unique_hash obrigatórios
+    const transactionsToInsert = rawData.map((row, index) => {
       const rawDesc = String(row["Descrição"] || row["Descricao"] || "Movimento Bancário");
       const rawAmountStr = String(row["Montante"] || "0").trim();
       const cleanAmountStr = rawAmountStr.replace(/\./g, "").replace(",", ".");
@@ -178,26 +179,29 @@ export async function importStatementFile(formData: FormData) {
         }
       }
 
+      // Gerar hash único para satisfazer a restrição de deduplicação da tabela
+      const uniqueHash = `${postingDate}-${amount}-${rawDesc.trim().substring(0, 30)}-${index}`;
+
       return {
         user_id: user.id,
-        batch_id: batchData.id,
+        import_batch_id: batchData.id,
         posting_date: postingDate,
         value_date: postingDate,
         raw_description: rawDesc,
         clean_merchant: normalizeText(rawDesc),
         amount: Math.abs(amount),
         nature,
-        source_type: sourceType === "CARD" ? "CARD" : "BANK",
+        source_type: resolvedSourceType,
+        unique_hash: uniqueHash,
       };
     });
 
-    // 3. Inserir as transações na tabela transactions
+    // 3. Inserir na tabela transactions
     const { error: txError } = await supabase
       .from("transactions")
       .insert(transactionsToInsert);
 
     if (txError) {
-      // Se falhar a inserção das transações, removemos o lote criado para manter consistência
       await supabase.from("import_batches").delete().eq("id", batchData.id);
       return { success: false, error: `Erro ao gravar transações: ${txError.message}` };
     }
