@@ -30,28 +30,43 @@ export interface ImportPreviewResult {
   };
 }
 
-// Conversor estricto e infalível para montantes do BCP (ex: "-45,68", "-1.234,56", "12,00")
+// Conversor estrito de montantes do BCP
 function parseBCPAmount(raw: any): number {
   if (typeof raw === "number") return isNaN(raw) ? 0 : raw;
   if (!raw) return 0;
 
   let cleaned = String(raw).trim();
-  // Remover símbolos de moeda, espaços e caracteres invisíveis
   cleaned = cleaned.replace(/[€\s\u00A0]/g, "");
 
-  // Se o formato tiver separador de milhar (.) e decimal (,) ex: "1.234,56"
   if (cleaned.includes(".") && cleaned.includes(",")) {
     cleaned = cleaned.replace(/\./g, "").replace(",", ".");
-  } 
-  // Se tiver apenas vírgula decimal ex: "-45,68" ou "12,00"
-  else if (cleaned.includes(",")) {
+  } else if (cleaned.includes(",")) {
     cleaned = cleaned.replace(",", ".");
   }
-  // Se tiver apenas ponto decimal ex: "-45.68"
-  // (mantém como está)
 
   const val = parseFloat(cleaned);
   return isNaN(val) ? 0 : Math.round(val * 100) / 100;
+}
+
+// Conversor universal de datas (suporta DD-MM-YYYY, DD/MM/YYYY, etc.)
+function parseBCPDate(rawDate: string): string {
+  if (!rawDate) return new Date().toISOString().split("T")[0];
+  const cleaned = rawDate.trim();
+
+  // Se contiver hífens ou barras
+  const separator = cleaned.includes("/") ? "/" : cleaned.includes("-") ? "-" : null;
+  if (separator) {
+    const parts = cleaned.split(separator);
+    if (parts.length === 3) {
+      // Assume formato DD/MM/YYYY ou DD-MM-YYYY
+      const day = parts[0].padStart(2, "0");
+      const month = parts[1].padStart(2, "0");
+      const year = parts[2];
+      return `${year}-${month}-${day}`;
+    }
+  }
+
+  return new Date().toISOString().split("T")[0];
 }
 
 export async function previewImportStatement(formData: FormData): Promise<ImportPreviewResult> {
@@ -94,17 +109,11 @@ export async function previewImportStatement(formData: FormData): Promise<Import
 
       summaryByNature[nature]++;
 
-      const rawDate = String(row["Data lançamento"] || row["Data de lançamento"] || row["Data valor"] || "");
-      let postingDate = new Date().toISOString();
-      if (rawDate && rawDate.includes("-")) {
-        const parts = rawDate.split("-");
-        if (parts.length === 3) {
-          postingDate = `${parts[2]}-${parts[1]}-${parts[0]}T00:00:00.000Z`;
-        }
-      }
+      const rawDateStr = String(row["Data lançamento"] || row["Data de lançamento"] || row["Data valor"] || "");
+      const isoDate = parseBCPDate(rawDateStr);
 
       return {
-        posting_date: postingDate,
+        posting_date: `${isoDate}T00:00:00.000Z`,
         clean_merchant: normalizeText(rawDesc),
         raw_description: rawDesc,
         nature,
@@ -173,7 +182,7 @@ export async function importStatementFile(formData: FormData) {
       return { success: false, error: batchError?.message || "Erro ao criar lote de importação." };
     }
 
-    // 2. Mapear transações com montantes rigorosamente corrigidos
+    // 2. Mapear transações com datas e montantes rigorosamente corrigidos
     const transactionsToInsert = rawData.map((row, index) => {
       const rawDesc = String(row["Descrição"] || row["Descricao"] || "Movimento Bancário");
       const amount = parseBCPAmount(row["Montante"]);
@@ -189,14 +198,8 @@ export async function importStatementFile(formData: FormData) {
         nature = "EXPENSE";
       }
 
-      const rawDate = String(row["Data lançamento"] || row["Data de lançamento"] || row["Data valor"] || "");
-      let postingDate = new Date().toISOString().split("T")[0];
-      if (rawDate && rawDate.includes("-")) {
-        const parts = rawDate.split("-");
-        if (parts.length === 3) {
-          postingDate = `${parts[2]}-${parts[1]}-${parts[0]}`;
-        }
-      }
+      const rawDateStr = String(row["Data lançamento"] || row["Data de lançamento"] || row["Data valor"] || "");
+      const postingDate = parseBCPDate(rawDateStr);
 
       const uniqueHash = `${postingDate}-${amount}-${rawDesc.trim().substring(0, 30)}-${index}`;
 
