@@ -30,6 +30,28 @@ export interface ImportPreviewResult {
   };
 }
 
+// Função auxiliar segura para converter montantes no formato pt-PT ("1.234,56" ou "-45,68") para número float correto
+function parsePortugueseAmount(rawAmount: any): number {
+  if (typeof rawAmount === "number") return rawAmount;
+  if (!rawAmount) return 0;
+
+  let str = String(rawAmount).trim();
+  // Remover símbolos de moeda ou espaços extra
+  str = str.replace(/[€\s]/g, "");
+
+  // Se tiver vírgula e ponto (ex: 1.234,56)
+  if (str.includes(",") && str.includes(".")) {
+    // Remover os pontos de milhar e trocar a vírgula decimal por ponto
+    str = str.replace(/\./g, "").replace(",", ".");
+  } else if (str.includes(",")) {
+    // Se tiver apenas vírgula (ex: -45,68 ou 1234,56)
+    str = str.replace(",", ".");
+  }
+
+  const parsed = parseFloat(str);
+  return isNaN(parsed) ? 0 : parsed;
+}
+
 export async function previewImportStatement(formData: FormData): Promise<ImportPreviewResult> {
   try {
     const file = formData.get("file") as File;
@@ -55,10 +77,7 @@ export async function previewImportStatement(formData: FormData): Promise<Import
 
     const sampleRows = rawData.map((row) => {
       const rawDesc = String(row["Descrição"] || row["Descricao"] || "Movimento Bancário");
-      const rawAmountStr = String(row["Montante"] || "0").trim();
-      
-      const cleanAmountStr = rawAmountStr.replace(/\./g, "").replace(",", ".");
-      const amount = parseFloat(cleanAmountStr) || 0;
+      const amount = parsePortugueseAmount(row["Montante"]);
 
       let nature: TransactionNature = "EXPENSE";
       const upperDesc = rawDesc.toUpperCase();
@@ -152,12 +171,10 @@ export async function importStatementFile(formData: FormData) {
       return { success: false, error: batchError?.message || "Erro ao criar lote de importação." };
     }
 
-    // 2. Mapear transações com import_batch_id e unique_hash obrigatórios
+    // 2. Mapear transações com montantes corrigidos e unique_hash
     const transactionsToInsert = rawData.map((row, index) => {
       const rawDesc = String(row["Descrição"] || row["Descricao"] || "Movimento Bancário");
-      const rawAmountStr = String(row["Montante"] || "0").trim();
-      const cleanAmountStr = rawAmountStr.replace(/\./g, "").replace(",", ".");
-      const amount = parseFloat(cleanAmountStr) || 0;
+      const amount = parsePortugueseAmount(row["Montante"]);
 
       let nature: TransactionNature = "EXPENSE";
       const upperDesc = rawDesc.toUpperCase();
@@ -179,7 +196,6 @@ export async function importStatementFile(formData: FormData) {
         }
       }
 
-      // Gerar hash único para satisfazer a restrição de deduplicação da tabela
       const uniqueHash = `${postingDate}-${amount}-${rawDesc.trim().substring(0, 30)}-${index}`;
 
       return {
