@@ -8,7 +8,7 @@ export async function parseBankCSV(file: File) {
   let text = "";
   try {
     const sample = new Uint8Array(buffer.slice(0, 100));
-    const isUtf16 = sample.some((byte, idx) => idx % 2 === 1 && byte === 0);
+    const isUtf16 = sample.some((byte: number, idx: number) => idx % 2 === 1 && byte === 0);
     
     if (isUtf16) {
       text = new TextDecoder("utf-16le").decode(buffer);
@@ -22,7 +22,7 @@ export async function parseBankCSV(file: File) {
   const cleanText = text.replace(/\0/g, "").replace(/\r\n/g, "\n");
   const lines = cleanText.split("\n");
 
-  const headerIndex = lines.findIndex(line => {
+  const headerIndex = lines.findIndex((line: string) => {
     const l = line.toLowerCase();
     return l.includes("data lançamento") || l.includes("data de lançamento") || l.includes("data valor");
   });
@@ -31,7 +31,7 @@ export async function parseBankCSV(file: File) {
     throw new Error("Formato de extrato bancário não reconhecido. Cabeçalho da tabela não encontrado.");
   }
 
-  const validLines = lines.slice(headerIndex).filter(line => {
+  const validLines = lines.slice(headerIndex).filter((line: string) => {
     const trimmed = line.trim();
     if (!trimmed) return false;
     if (trimmed.toLowerCase().includes("millenniumbcp.pt é um serviço")) return false;
@@ -45,11 +45,11 @@ export async function parseBankCSV(file: File) {
       header: true,
       delimiter: ";",
       skipEmptyLines: true,
-      transformHeader: (header) => header.trim(),
-      complete: (results) => {
+      transformHeader: (header: string) => header.trim(),
+      complete: (results: { data: unknown }) => {
         resolve(results.data);
       },
-      error: (error) => {
+      error: (error: Error) => {
         reject(error);
       }
     });
