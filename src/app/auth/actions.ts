@@ -15,7 +15,7 @@ export interface AuthActionResult {
 export async function login(formData: FormData): Promise<AuthActionResult> {
   const email = formData.get("email") as string;
   const password = formData.get("password") as string;
-  const redirectTo = (formData.get("redirectTo") as string) || "/";
+  const redirectTo = (formData.get("redirectTo") as string) || "/dashboard";
 
   if (!email || !password) {
     return { error: "Por favor, preencha o e-mail e a senha." };

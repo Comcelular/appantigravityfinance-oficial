@@ -6,35 +6,35 @@ export function cn(...inputs: ClassValue[]) {
 }
 
 /**
- * Formata um valor em cêntimos para moeda legível (EUR por defeito).
- * Exemplo: 1250 -> "12,50 €", -3400 -> "-34,00 €"
+ * Formata um valor numérico em Euro no formato pt-PT: "€ 1.234,56" (ou "-€ 1.234,56").
+ * Usa formatação determinística para evitar divergências de hidratação SSR/CSR.
  */
-export function formatCurrency(amountCents: number, currency: string = "EUR"): string {
-  const value = amountCents / 100;
-  return new Intl.NumberFormat("pt-PT", {
-    style: "currency",
-    currency: currency,
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(value);
+export function formatCurrency(amount: number): string {
+  const safeAmount = Number.isFinite(amount) ? amount : 0;
+  const isNegative = safeAmount < 0;
+  const absolute = Math.abs(safeAmount);
+  const [integerPart, decimalPart] = absolute.toFixed(2).split(".");
+  const groupedInteger = integerPart.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  const formatted = `€ ${groupedInteger},${decimalPart}`;
+  return isNegative ? `-${formatted}` : formatted;
 }
 
 /**
- * Formata uma string de data (YYYY-MM-DD ou ISO) para visualização amigável.
+ * Formata uma string de data (YYYY-MM-DD ou ISO) para DD/MM/AAAA em pt-PT.
  */
 export function formatDate(dateStr: string | null | undefined): string {
   if (!dateStr) return "-";
-  try {
-    const date = new Date(dateStr);
-    if (isNaN(date.getTime())) return dateStr;
-    return new Intl.DateTimeFormat("pt-PT", {
-      day: "2-digit",
-      month: "2-digit",
-      year: "numeric",
-    }).format(date);
-  } catch {
-    return dateStr;
+  const isoDateMatch = dateStr.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (isoDateMatch) {
+    return `${isoDateMatch[3]}/${isoDateMatch[2]}/${isoDateMatch[1]}`;
   }
+  const date = new Date(dateStr);
+  if (isNaN(date.getTime())) return dateStr;
+  return new Intl.DateTimeFormat("pt-PT", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  }).format(date);
 }
 
 /**

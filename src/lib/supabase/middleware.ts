@@ -44,7 +44,8 @@ export async function updateSession(request: NextRequest) {
   // Rotas públicas que não requerem autenticação
   const isLoginPage = pathname === "/login";
   const isAuthCallback = pathname.startsWith("/auth/callback");
-  const isPublicRoute = isLoginPage || isAuthCallback;
+  const isInvitePage = pathname.startsWith("/convite/");
+  const isPublicRoute = isLoginPage || isAuthCallback || isInvitePage;
 
   // 1. Se o utilizador NÃO estiver autenticado e tentar aceder a uma página privada ou API
   if (!user && !isPublicRoute) {
@@ -58,7 +59,7 @@ export async function updateSession(request: NextRequest) {
   // 2. Se o utilizador JÁ estiver autenticado e tentar aceder à página de login
   if (user && isLoginPage) {
     const url = request.nextUrl.clone();
-    url.pathname = "/";
+    url.pathname = "/dashboard";
     url.searchParams.delete("redirectTo");
     return NextResponse.redirect(url);
   }

@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import { ThemeProvider } from "@/components/providers/ThemeProvider";
 
 export const metadata: Metadata = {
   title: "Finanças Pessoais",
-  description: "Gestão e importação de finanças pessoais com Next.js e Supabase",
+  description: "Aplicação de gestão financeira pessoal com Next.js e Supabase",
 };
 
 export default function RootLayout({
@@ -12,9 +13,9 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="pt">
-      <body className="min-h-screen bg-slate-50 text-slate-900 antialiased font-sans selection:bg-emerald-500 selection:text-white">
-        {children}
+    <html lang="pt" suppressHydrationWarning>
+      <body className="min-h-screen bg-[#F8FAFC] text-[#0F172A] dark:bg-[#09090B] dark:text-[#F4F4F5] antialiased selection:bg-[#10B981] selection:text-white">
+        <ThemeProvider>{children}</ThemeProvider>
       </body>
     </html>
   );

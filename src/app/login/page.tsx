@@ -7,7 +7,7 @@ import { Lock, Mail, AlertCircle, ArrowRight, Wallet, Loader2 } from "lucide-rea
 
 function LoginForm() {
   const searchParams = useSearchParams();
-  const redirectTo = searchParams.get("redirectTo") || "/";
+  const redirectTo = searchParams.get("redirectTo") || "/dashboard";
 
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
